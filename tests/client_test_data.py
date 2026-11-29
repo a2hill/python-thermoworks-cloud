@@ -12,6 +12,23 @@ TEST_THERMOWORKS_API_KEY = "twk_test_key_id_test_secret"
 TEST_ETAG = 'W/"test-etag"'
 TEST_REFRESHED_ETAG = 'W/"test-refreshed-etag"'
 
+# Representative response headers based on the documented API header names, not a capture.
+RATE_LIMIT_HEADERS = {
+    "X-RateLimit-Limit": "4",
+    "X-RateLimit-Remaining": "3",
+    "X-RateLimit-Reset": "1795996860",
+}
+UPDATED_RATE_LIMIT_HEADERS = {
+    **RATE_LIMIT_HEADERS,
+    "X-RateLimit-Remaining": "0",
+    "X-RateLimit-Reset": "1795996920",
+}
+INVALID_RATE_LIMIT_HEADERS = {
+    "X-RateLimit-Limit": "unknown",
+    "X-RateLimit-Remaining": "",
+    "X-RateLimit-Reset": "later",
+}
+
 # Shape from the API documentation with invented values. No response has been captured for this
 # endpoint.
 GET_ME_RESPONSE = json.loads(

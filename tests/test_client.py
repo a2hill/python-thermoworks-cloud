@@ -24,6 +24,9 @@ from tests.client_test_data import (
     GET_DEVICES_API_BILLOWS_UNKNOWN_RESPONSE,
     GET_DEVICES_API_BILLOWS_NULL_STATE_RESPONSE,
     GET_ME_RESPONSE,
+    INVALID_RATE_LIMIT_HEADERS,
+    RATE_LIMIT_HEADERS,
+    UPDATED_RATE_LIMIT_HEADERS,
     TEST_ETAG,
     TEST_REFRESHED_ETAG,
     TEST_THERMOWORKS_API_KEY,
@@ -45,7 +48,7 @@ def iso_instant(datetime_input: datetime) -> str:
     return datetime_input.isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
-class TestClient:
+class TestClient:  # pylint: disable=too-many-public-methods
     """Test class for ThermoworksClient functionality."""
 
     async def test_get_me(
@@ -55,7 +58,7 @@ class TestClient:
 
         # Setup
         client_test_object.expect_get_me(TEST_THERMOWORKS_API_KEY).respond_with_json(
-            GET_ME_RESPONSE
+            GET_ME_RESPONSE, headers=RATE_LIMIT_HEADERS
         )
         client = ThermoworksClient(
             client_session, TEST_THERMOWORKS_API_KEY, client_test_object.base_url
@@ -78,6 +81,11 @@ class TestClient:
         assert account.rate_limit.per_minute == GET_ME_RESPONSE["rateLimit"]["perMinute"]
         assert account.rate_limit.per_day == GET_ME_RESPONSE["rateLimit"]["perDay"]
         assert account.recommended_poll_seconds == GET_ME_RESPONSE["recommendedPollSeconds"]
+        assert client.rate_limit_status.limit == int(RATE_LIMIT_HEADERS["X-RateLimit-Limit"])
+        assert client.rate_limit_status.remaining == int(
+            RATE_LIMIT_HEADERS["X-RateLimit-Remaining"]
+        )
+        assert client.rate_limit_status.reset == int(RATE_LIMIT_HEADERS["X-RateLimit-Reset"])
 
     async def test_get_me_empty_response(
         self, client_session: ClientSession, client_test_object: ClientTestObject
@@ -106,7 +114,7 @@ class TestClient:
 
         # Setup
         client_test_object.expect_get_devices(TEST_THERMOWORKS_API_KEY).respond_with_json(
-            GET_DEVICES_API_RESPONSE
+            GET_DEVICES_API_RESPONSE, headers=RATE_LIMIT_HEADERS
         )
         client = ThermoworksClient(
             client_session, TEST_THERMOWORKS_API_KEY, client_test_object.base_url
@@ -118,6 +126,11 @@ class TestClient:
 
         # Assert
         assert len(devices) == 1
+        assert client.rate_limit_status.limit == int(RATE_LIMIT_HEADERS["X-RateLimit-Limit"])
+        assert client.rate_limit_status.remaining == int(
+            RATE_LIMIT_HEADERS["X-RateLimit-Remaining"]
+        )
+        assert client.rate_limit_status.reset == int(RATE_LIMIT_HEADERS["X-RateLimit-Reset"])
         device = devices[0]
         assert device.device_id == expected["id"]
         assert device.serial == expected["serial"]
@@ -449,11 +462,11 @@ class TestClient:
 
         # Setup
         client_test_object.expect_get_devices(TEST_THERMOWORKS_API_KEY).respond_with_json(
-            GET_DEVICES_API_RESPONSE, headers={"ETag": TEST_ETAG}
+            GET_DEVICES_API_RESPONSE, headers={"ETag": TEST_ETAG, **RATE_LIMIT_HEADERS}
         )
         client_test_object.expect_get_devices(
             TEST_THERMOWORKS_API_KEY, etag=TEST_ETAG
-        ).respond_with_data(status=304)
+        ).respond_with_data(status=304, headers=UPDATED_RATE_LIMIT_HEADERS)
         client = ThermoworksClient(
             client_session, TEST_THERMOWORKS_API_KEY, client_test_object.base_url
         )
@@ -464,6 +477,12 @@ class TestClient:
 
         # Assert
         assert devices == previous_devices
+        assert client.rate_limit_status.remaining == int(
+            UPDATED_RATE_LIMIT_HEADERS["X-RateLimit-Remaining"]
+        )
+        assert client.rate_limit_status.reset == int(
+            UPDATED_RATE_LIMIT_HEADERS["X-RateLimit-Reset"]
+        )
 
     async def test_get_devices_sends_latest_etag(
         self, client_session: ClientSession, client_test_object: ClientTestObject
@@ -540,7 +559,7 @@ class TestClient:
 
         # Setup
         client_test_object.expect_get_devices(TEST_THERMOWORKS_API_KEY).respond_with_data(
-            status=429, headers={"Retry-After": "12"}
+            status=429, headers={"Retry-After": "12", **UPDATED_RATE_LIMIT_HEADERS}
         )
         client = ThermoworksClient(
             client_session, TEST_THERMOWORKS_API_KEY, client_test_object.base_url
@@ -552,6 +571,12 @@ class TestClient:
 
         # Assert
         assert error.value.retry_after == 12
+        assert client.rate_limit_status.remaining == int(
+            UPDATED_RATE_LIMIT_HEADERS["X-RateLimit-Remaining"]
+        )
+        assert client.rate_limit_status.reset == int(
+            UPDATED_RATE_LIMIT_HEADERS["X-RateLimit-Reset"]
+        )
 
     @pytest.mark.parametrize("status", [400, 404, 500])
     async def test_get_me_error_throws(
@@ -596,7 +621,8 @@ class TestClient:
 
         # Setup
         client_test_object.expect_get_devices(TEST_THERMOWORKS_API_KEY).respond_with_json(
-            GET_DEVICES_API_RESPONSE
+            GET_DEVICES_API_RESPONSE,
+            headers={name.lower(): value for name, value in RATE_LIMIT_HEADERS.items()},
         )
         client = ThermoworksClient(
             client_session, TEST_THERMOWORKS_API_KEY, client_test_object.base_url
@@ -607,6 +633,53 @@ class TestClient:
 
         # Assert
         assert response == GET_DEVICES_API_RESPONSE
+        assert client.rate_limit_status.limit == int(RATE_LIMIT_HEADERS["X-RateLimit-Limit"])
+        assert client.rate_limit_status.remaining == int(
+            RATE_LIMIT_HEADERS["X-RateLimit-Remaining"]
+        )
+        assert client.rate_limit_status.reset == int(RATE_LIMIT_HEADERS["X-RateLimit-Reset"])
+
+    @pytest.mark.parametrize(
+        "headers",
+        [
+            pytest.param({}, id="missing"),
+            pytest.param(INVALID_RATE_LIMIT_HEADERS, id="malformed"),
+        ],
+    )
+    async def test_rate_limit_status_replaces_previous_headers(
+        self,
+        client_session: ClientSession,
+        client_test_object: ClientTestObject,
+        headers: dict[str, str],
+    ) -> None:
+        """Unavailable headers clear old values without preventing device reads."""
+
+        # Setup
+        client_test_object.expect_get_devices(TEST_THERMOWORKS_API_KEY).respond_with_json(
+            GET_DEVICES_API_RESPONSE, headers=RATE_LIMIT_HEADERS
+        )
+        client_test_object.expect_get_devices(TEST_THERMOWORKS_API_KEY).respond_with_json(
+            GET_DEVICES_API_RESPONSE, headers=headers
+        )
+        client = ThermoworksClient(
+            client_session, TEST_THERMOWORKS_API_KEY, client_test_object.base_url
+        )
+        assert client.rate_limit_status.limit is None
+        assert client.rate_limit_status.remaining is None
+        assert client.rate_limit_status.reset is None
+        previous_devices = await client.get_devices()
+        previous_status = client.rate_limit_status
+
+        # Act
+        devices = await client.get_devices()
+
+        # Assert
+        assert devices == previous_devices
+        assert client.rate_limit_status.limit is None
+        assert client.rate_limit_status.remaining is None
+        assert client.rate_limit_status.reset is None
+        # A saved snapshot continues to describe its original response.
+        assert previous_status.remaining == int(RATE_LIMIT_HEADERS["X-RateLimit-Remaining"])
 
     async def test_get_devices_raw_error_throws(
         self, client_session: ClientSession, client_test_object: ClientTestObject
