@@ -358,3 +358,102 @@ async def test_channel_id_and_number_are_independent(
     assert channel.number == str(expected["number"])
     assert channel.id != channel.number
     assert channel.additional_properties is None
+
+
+async def test_get_devices_channels(
+    client_session: ClientSession, client_test_object: ClientTestObject
+) -> None:
+    """Test that get_devices maps nested channels onto the existing DeviceChannel model."""
+
+    # Setup
+    client_test_object.expect_get_devices(TEST_THERMOWORKS_API_KEY).respond_with_json(
+        GET_DEVICES_API_RESPONSE
+    )
+    client = ThermoworksClient(
+        client_session, TEST_THERMOWORKS_API_KEY, client_test_object.base_url
+    )
+    expected = GET_DEVICES_API_RESPONSE["devices"][0]["channels"][0]
+
+    # Act
+    devices = await client.get_devices()
+
+    # Assert
+    assert devices[0].channels is not None
+    assert len(devices[0].channels) == 1
+    channel = devices[0].channels[0]
+    assert channel.id == expected["id"]
+    assert channel.number == str(expected["number"])
+    assert channel.label == expected["label"]
+    assert channel.type == expected["type"]
+    assert channel.value == expected["value"]
+    assert channel.units == expected["units"]
+    assert channel.status == expected["status"]
+    assert channel.last_telemetry_saved is not None
+    assert iso_instant(channel.last_telemetry_saved) == expected["lastTelemetrySaved"]
+    assert channel.last_seen is not None
+    assert iso_instant(channel.last_seen) == expected["lastSeen"]
+    assert channel.additional_properties is None
+
+
+async def test_get_devices_channel_alarms_use_device_display_units(
+    client_session: ClientSession, client_test_object: ClientTestObject
+) -> None:
+    """Test that temperature alarm thresholds use the parent device display units."""
+
+    # Setup
+    client_test_object.expect_get_devices(TEST_THERMOWORKS_API_KEY).respond_with_json(
+        GET_DEVICES_API_RESPONSE
+    )
+    client = ThermoworksClient(
+        client_session, TEST_THERMOWORKS_API_KEY, client_test_object.base_url
+    )
+    expected = GET_DEVICES_API_RESPONSE["devices"][0]["channels"][0]
+
+    # Act
+    device = (await client.get_devices())[0]
+
+    # Assert
+    assert device.channels is not None
+    channel = device.channels[0]
+    assert channel.alarm_high is not None
+    assert channel.alarm_high.enabled == expected["alarmHigh"]["enabled"]
+    assert channel.alarm_high.alarming == expected["alarmHigh"]["alarming"]
+    assert channel.alarm_high.value == expected["alarmHigh"]["value"]
+    assert channel.alarm_high.units == GET_DEVICES_API_RESPONSE["devices"][0]["displayUnits"]
+    assert channel.alarm_low is not None
+    assert channel.alarm_low.enabled == expected["alarmLow"]["enabled"]
+    assert channel.alarm_low.alarming == expected["alarmLow"]["alarming"]
+    assert channel.alarm_low.value == expected["alarmLow"]["value"]
+    assert channel.alarm_low.units == GET_DEVICES_API_RESPONSE["devices"][0]["displayUnits"]
+
+
+async def test_get_devices_channel_min_max_use_channel_units(
+    client_session: ClientSession, client_test_object: ClientTestObject
+) -> None:
+    """Test that extremes, which are bare numbers in the API, map to MinMaxReading."""
+
+    # Setup
+    client_test_object.expect_get_devices(TEST_THERMOWORKS_API_KEY).respond_with_json(
+        GET_DEVICES_API_RESPONSE
+    )
+    client = ThermoworksClient(
+        client_session, TEST_THERMOWORKS_API_KEY, client_test_object.base_url
+    )
+    expected = GET_DEVICES_API_RESPONSE["devices"][0]["channels"][0]
+
+    # Act
+    device = (await client.get_devices())[0]
+
+    # Assert
+    assert device.channels is not None
+    channel = device.channels[0]
+    assert channel.minimum is not None
+    assert channel.minimum.reading is not None
+    assert channel.minimum.reading.value == expected["minimum"]
+    assert channel.minimum.reading.units == expected["units"]
+    assert channel.minimum.date_reading is None
+    assert channel.maximum is not None
+    assert channel.maximum.reading is not None
+    assert channel.maximum.reading.value == expected["maximum"]
+    assert channel.maximum.reading.units == expected["units"]
+    assert channel.maximum.date_reading is None
