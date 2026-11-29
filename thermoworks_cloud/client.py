@@ -59,11 +59,6 @@ class ThermoworksClient:
         self._etag: Optional[str] = None
         self._devices: List[Device] = []
         self.rate_limit_status: Optional[RateLimitStatus] = None
-        """Complete rate-limit headers from the last response, including 304 and errors.
-
-        None before a response or when its headers are missing or malformed. Each response
-        replaces the snapshot. Transport failures leave the last received snapshot intact.
-        """
 
     async def get_me(self) -> Account:
         """Fetch information about the account and API key."""
