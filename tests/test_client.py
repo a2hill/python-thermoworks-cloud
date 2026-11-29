@@ -81,6 +81,7 @@ class TestClient:  # pylint: disable=too-many-public-methods
         assert account.rate_limit.per_minute == GET_ME_RESPONSE["rateLimit"]["perMinute"]
         assert account.rate_limit.per_day == GET_ME_RESPONSE["rateLimit"]["perDay"]
         assert account.recommended_poll_seconds == GET_ME_RESPONSE["recommendedPollSeconds"]
+        assert client.rate_limit_status is not None
         assert client.rate_limit_status.limit == int(RATE_LIMIT_HEADERS["X-RateLimit-Limit"])
         assert client.rate_limit_status.remaining == int(
             RATE_LIMIT_HEADERS["X-RateLimit-Remaining"]
@@ -126,6 +127,7 @@ class TestClient:  # pylint: disable=too-many-public-methods
 
         # Assert
         assert len(devices) == 1
+        assert client.rate_limit_status is not None
         assert client.rate_limit_status.limit == int(RATE_LIMIT_HEADERS["X-RateLimit-Limit"])
         assert client.rate_limit_status.remaining == int(
             RATE_LIMIT_HEADERS["X-RateLimit-Remaining"]
@@ -477,6 +479,7 @@ class TestClient:  # pylint: disable=too-many-public-methods
 
         # Assert
         assert devices == previous_devices
+        assert client.rate_limit_status is not None
         assert client.rate_limit_status.remaining == int(
             UPDATED_RATE_LIMIT_HEADERS["X-RateLimit-Remaining"]
         )
@@ -571,6 +574,7 @@ class TestClient:  # pylint: disable=too-many-public-methods
 
         # Assert
         assert error.value.retry_after == 12
+        assert client.rate_limit_status is not None
         assert client.rate_limit_status.remaining == int(
             UPDATED_RATE_LIMIT_HEADERS["X-RateLimit-Remaining"]
         )
@@ -633,14 +637,16 @@ class TestClient:  # pylint: disable=too-many-public-methods
 
         # Assert
         assert response == GET_DEVICES_API_RESPONSE
+        assert client.rate_limit_status is not None
         assert client.rate_limit_status.limit == int(RATE_LIMIT_HEADERS["X-RateLimit-Limit"])
         assert client.rate_limit_status.remaining == int(
             RATE_LIMIT_HEADERS["X-RateLimit-Remaining"]
         )
         assert client.rate_limit_status.reset == int(RATE_LIMIT_HEADERS["X-RateLimit-Reset"])
 
+    @pytest.mark.parametrize("header_name", RATE_LIMIT_HEADERS)
     @pytest.mark.parametrize(
-        "headers",
+        "invalid_headers",
         [
             pytest.param({}, id="missing"),
             pytest.param(INVALID_RATE_LIMIT_HEADERS, id="malformed"),
@@ -650,11 +656,18 @@ class TestClient:  # pylint: disable=too-many-public-methods
         self,
         client_session: ClientSession,
         client_test_object: ClientTestObject,
-        headers: dict[str, str],
+        invalid_headers: dict[str, str],
+        header_name: str,
     ) -> None:
         """Unavailable headers clear old values without preventing device reads."""
 
         # Setup
+        # Keep the other headers valid so each required field is checked independently.
+        headers = dict(RATE_LIMIT_HEADERS)
+        if header_name in invalid_headers:
+            headers[header_name] = invalid_headers[header_name]
+        else:
+            del headers[header_name]
         client_test_object.expect_get_devices(TEST_THERMOWORKS_API_KEY).respond_with_json(
             GET_DEVICES_API_RESPONSE, headers=RATE_LIMIT_HEADERS
         )
@@ -664,20 +677,17 @@ class TestClient:  # pylint: disable=too-many-public-methods
         client = ThermoworksClient(
             client_session, TEST_THERMOWORKS_API_KEY, client_test_object.base_url
         )
-        assert client.rate_limit_status.limit is None
-        assert client.rate_limit_status.remaining is None
-        assert client.rate_limit_status.reset is None
+        assert client.rate_limit_status is None
         previous_devices = await client.get_devices()
         previous_status = client.rate_limit_status
+        assert previous_status is not None
 
         # Act
         devices = await client.get_devices()
 
         # Assert
         assert devices == previous_devices
-        assert client.rate_limit_status.limit is None
-        assert client.rate_limit_status.remaining is None
-        assert client.rate_limit_status.reset is None
+        assert client.rate_limit_status is None
         # A saved snapshot continues to describe its original response.
         assert previous_status.remaining == int(RATE_LIMIT_HEADERS["X-RateLimit-Remaining"])
 

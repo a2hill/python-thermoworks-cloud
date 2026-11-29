@@ -1,35 +1,35 @@
 """Rate-limit information reported in HTTP response headers."""
 
 from dataclasses import dataclass
-from typing import Mapping, Optional
+from typing import Optional
 
 
 @dataclass
 class RateLimitStatus:
-    """The rate-limit window reported by the latest HTTP response.
+    """A complete rate-limit window reported by an HTTP response.
 
-    These headers describe the server's current window, not a daily usage count.
-    Missing or malformed header values are None.
+    All three fields are integers parsed from the response headers. The client exposes
+    None when the latest response has missing or malformed rate-limit headers.
     """
 
-    limit: Optional[int] = None
-    remaining: Optional[int] = None
-    reset: Optional[int] = None
+    limit: int
+    remaining: int
+    reset: int
     """The integer X-RateLimit-Reset value, as reported by the server."""
 
+    @staticmethod
+    def from_headers(headers: dict[str, str]) -> Optional["RateLimitStatus"]:
+        """Parse a complete snapshot, or return None if any required header is unusable.
 
-def _integer_header(headers: Mapping[str, str], name: str) -> Optional[int]:
-    """Read an optional integer without making telemetry depend on valid headers."""
-    try:
-        return int(headers[name])
-    except (KeyError, ValueError):
-        return None
-
-
-def _headers_to_rate_limit_status(headers: Mapping[str, str]) -> RateLimitStatus:
-    """Convert the response's rate-limit headers into a snapshot."""
-    return RateLimitStatus(
-        limit=_integer_header(headers, "X-RateLimit-Limit"),
-        remaining=_integer_header(headers, "X-RateLimit-Remaining"),
-        reset=_integer_header(headers, "X-RateLimit-Reset"),
-    )
+        HTTP header names are case-insensitive, including when passed as a plain dict.
+        Unusable rate-limit metadata must still allow the caller to read device data.
+        """
+        headers = {name.lower(): value for name, value in headers.items()}
+        try:
+            return RateLimitStatus(
+                limit=int(headers["x-ratelimit-limit"]),
+                remaining=int(headers["x-ratelimit-remaining"]),
+                reset=int(headers["x-ratelimit-reset"]),
+            )
+        except (KeyError, ValueError):
+            return None
