@@ -9,6 +9,7 @@ from thermoworks_cloud.utils import format_client_response
 
 from .models.account import Account, _json_to_account
 from .models.device import Device, DevicesResponse, _json_to_device
+from .models.rate_limit import RateLimitStatus
 
 
 class ApiAuthenticationError(Exception):
@@ -57,6 +58,7 @@ class ThermoworksClient:
         self._base_url: str = base_url.rstrip("/")
         self._etag: Optional[str] = None
         self._devices: List[Device] = []
+        self.rate_limit_status: Optional[RateLimitStatus] = None
 
     async def get_me(self) -> Account:
         """Fetch information about the account and API key."""
@@ -110,9 +112,13 @@ class ThermoworksClient:
         if additional_headers:
             headers.update(additional_headers)
 
-        return await self._websession.request(
+        response = await self._websession.request(
             "get", f"{self._base_url}/{path}", headers=headers
         )
+        # Capture headers before callers handle the status or parse the body. A 304
+        # still consumes a request, and a 429 can carry the latest rate-limit window.
+        self.rate_limit_status = RateLimitStatus.from_headers(dict(response.headers))
+        return response
 
     async def _response_error(self, message: str, response: ClientResponse) -> Exception:
         """Build the exception for a failed response."""
